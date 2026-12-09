@@ -1,0 +1,77 @@
+name: Caçar VM Micro
+
+# Cada execução fica ~5h30 tentando a cada 5 min e, ao terminar sem vaga,
+# dispara a próxima execução sozinha. O cron é só reserva caso a corrente quebre.
+on:
+  schedule:
+    - cron: "47 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cacar-micro
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  tentar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Instalar OCI CLI
+        run: pip install --quiet oci-cli
+
+      - name: Configurar credenciais
+        env:
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_PRIVATE_KEY" > ~/.oci/chave.pem
+          chmod 600 ~/.oci/chave.pem
+          cat > ~/.oci/config <<EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          region=${{ secrets.OCI_REGION }}
+          key_file=~/.oci/chave.pem
+          EOF
+          chmod 600 ~/.oci/config
+
+      - name: Tentar criar a VM (a cada ~3 min, por ~5h30)
+        id: tentar
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_SUBNET_ID: ${{ secrets.OCI_SUBNET_ID }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+        run: |
+          sleep 75
+          FIM=$(( $(date +%s) + 330*60 ))
+          while [ "$(date +%s)" -lt "$FIM" ]; do
+            echo "=== Tentativa $(date -u +%H:%M) UTC ==="
+            if bash criar-micro.sh; then
+              echo "conseguiu=sim" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 150
+          done
+          echo "conseguiu=nao" >> "$GITHUB_OUTPUT"
+
+      # Conseguiu (ou já existe): desliga este workflow para parar de tentar.
+      - name: Parar as tentativas
+        if: steps.tentar.outputs.conseguiu == 'sim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable "Caçar VM Micro" --repo "${{ github.repository }}"
+
+      # Ainda sem vaga: emenda a próxima execução.
+      - name: Disparar próxima rodada
+        if: steps.tentar.outputs.conseguiu == 'nao'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run cacar-micro.yml --repo "${{ github.repository }}"
