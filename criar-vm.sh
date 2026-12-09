@@ -75,6 +75,7 @@ for AD in $(oci iam availability-domain list --compartment-id "$COMPARTIMENTO" -
       exit 1
     fi
     echo "$SAIDA" | grep -oE '"message": "[^"]*"' | head -1
+    sleep 30  # pausa p/ a Oracle não bloquear o próximo pedido ("Too many requests")
   done
 done
 

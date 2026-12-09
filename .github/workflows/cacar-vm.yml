@@ -42,7 +42,7 @@ jobs:
           EOF
           chmod 600 ~/.oci/config
 
-      - name: Tentar criar a VM (a cada 5 min, por ~5h30)
+      - name: Tentar criar a VM (a cada ~3 min, por ~5h30)
         id: tentar
         env:
           OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
@@ -57,7 +57,7 @@ jobs:
               echo "conseguiu=sim" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            sleep 300
+            sleep 150
           done
           echo "conseguiu=nao" >> "$GITHUB_OUTPUT"
 
